@@ -1,38 +1,40 @@
 @import "tailwindcss";
 
 :root {
-  /* Semantic Surface & Structural Tokens */
-  --bg-canvas: #f4f6f9;
+  /* Studio Surface Palette */
+  --bg-canvas: #f8fafc;
+  --bg-sidebar: #ffffff;
   --bg-surface: #ffffff;
-  --bg-inset: #eef2f7;
-  --bg-row-hover: #f7f9fc;
-  --border-rule: #dde3ec;
-  --border-strong: #c4cedb;
+  --bg-subtle: #f1f5f9;
+  --bg-row-hover: #f8fafc;
+  --border-hairline: rgba(15, 23, 42, 0.08);
+  --border-control: rgba(15, 23, 42, 0.14);
 
-  /* Ink Hierarchy (WCAG AA/AAA verified on light surfaces) */
-  --text-ink: #11161f;
-  --text-muted: #4b5668;
-  --text-subtle: #697486;
+  /* Calm Ink Hierarchy */
+  --text-ink: #111827;
+  --text-muted: #526071;
+  --text-subtle: #788496;
 
-  /* Typography Tokens */
+  /* Single Purpose Signal Palette */
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.08);
+  --status-breach: #e11d48;
+  --status-breach-soft: rgba(225, 29, 72, 0.09);
+  --status-telemetry: #d97706;
+  --status-telemetry-soft: rgba(217, 119, 6, 0.1);
+  --status-healthy: #059669;
+  --status-healthy-soft: rgba(5, 150, 105, 0.09);
+
+  /* Typography & Elevation Tokens */
   --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-
-  /* Domain Signal Roles (One hue per operational meaning) */
-  --accent-primary: #1e40af;
-  --accent-primary-hover: #1e3a8a;
-  --accent-soft: rgba(30, 64, 175, 0.09);
-  --status-breach: #be123c;
-  --status-breach-soft: rgba(190, 18, 60, 0.08);
-  --status-telemetry: #b45309;
-  --status-telemetry-soft: rgba(180, 83, 9, 0.09);
-  --status-healthy: #047857;
-  --status-healthy-soft: rgba(4, 120, 87, 0.08);
-
-  /* Layout & Radius System */
-  --radius-panel: 4px;
-  --radius-control: 3px;
-  --shadow-focus-card: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --radius-card: 14px;
+  --radius-control: 8px;
+  --shadow-card:
+    0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -6px rgba(15, 23, 42, 0.05);
+  --shadow-card-active:
+    0 0 0 1.5px var(--accent-primary), 0 10px 24px -6px rgba(37, 99, 235, 0.14);
 }
 
 html {
@@ -56,6 +58,13 @@ h3 {
   text-wrap: balance;
 }
 
+.studio-card {
+  background-color: var(--bg-surface);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-card);
+}
+
 .font-mono-tabular {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -63,12 +72,6 @@ h3 {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
-}
-
-.heading-balance {
-  text-wrap: balance;
-  overflow-wrap: break-word;
-  min-width: 0;
 }
 
 .scroll-contain {
