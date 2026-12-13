@@ -35,26 +35,38 @@ export function WaterfallBridge({ waterfall }: { waterfall: IncidentWaterfall })
 
   const allVals = steps.flatMap((s) => [s.start, s.end, 0]);
   const minV = Math.min(0, ...allVals);
-  const maxV = Math.max(100, ...allVals) * 1.12;
+  const maxV = Math.max(100, ...allVals) * 1.14;
 
   const width = 460;
-  const height = 196;
+  const height = 200;
   const padL = 12;
   const padR = 12;
-  const padT = 24;
+  const padT = 26;
   const padB = 30;
   const innerW = width - padL - padR;
   const innerH = height - padT - padB;
 
   const yOf = (v: number) => padT + innerH - ((v - minV) / Math.max(maxV - minV, 1)) * innerH;
   const colW = innerW / steps.length;
-  const barW = colW * 0.56;
+  const barW = Math.min(36, colW * 0.56);
 
   return (
-    <div className="space-y-2.5">
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full">
-        {/* Baseline zero line */}
-        <line x1={padL} y1={yOf(0)} x2={width - padR} y2={yOf(0)} stroke="#C6CFDC" strokeWidth="1" />
+    <div className="space-y-3">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={`Additive revenue bridge from ${fmtUsd(expected)} expected to ${fmtUsd(actual)} actual`}
+        className="w-full"
+      >
+        {/* Zero baseline axis */}
+        <line
+          x1={padL}
+          y1={yOf(0)}
+          x2={width - padR}
+          y2={yOf(0)}
+          stroke="var(--border-strong)"
+          strokeWidth="1"
+        />
 
         {steps.map((step, i) => {
           const x = padL + i * colW + (colW - barW) / 2;
@@ -64,36 +76,42 @@ export function WaterfallBridge({ waterfall }: { waterfall: IncidentWaterfall })
 
           const fill =
             step.kind === "anchor"
-              ? "#1E40AF"
+              ? "var(--accent-primary)"
               : step.kind === "final"
-                ? "#11161E"
+                ? "var(--text-ink)"
                 : step.kind === "pos"
-                  ? "#047857"
-                  : "#BE123C";
+                  ? "var(--status-healthy)"
+                  : "var(--status-breach)";
+
+          const textColor =
+            step.kind === "neg"
+              ? "var(--status-breach)"
+              : step.kind === "pos"
+                ? "var(--status-healthy)"
+                : "var(--text-ink)";
 
           const next = steps[i + 1];
           const labelValue =
             step.kind === "anchor"
               ? fmtUsd(step.end)
               : step.kind === "final"
-                ? `${fmtUsd(actual)}`
+                ? fmtUsd(actual)
                 : `${step.delta > 0 ? "+" : ""}${fmtUsd(step.delta)}`;
 
           return (
             <g key={step.label}>
-              {/* Connector to next running balance */}
               {next && step.kind !== "final" && (
                 <line
                   x1={x + barW}
                   y1={yOf(step.end)}
                   x2={padL + (i + 1) * colW + (colW - barW) / 2}
                   y2={yOf(step.end)}
-                  stroke="#94A3B8"
+                  stroke="var(--text-subtle)"
                   strokeDasharray="2 2"
                 />
               )}
 
-              <rect x={x} y={topY} width={barW} height={barH} fill={fill} rx={2} />
+              <rect x={x} y={topY} width={barW} height={barH} fill={fill} rx={1.5} />
 
               <text
                 x={x + barW / 2}
@@ -101,7 +119,7 @@ export function WaterfallBridge({ waterfall }: { waterfall: IncidentWaterfall })
                 textAnchor="middle"
                 fontSize="9.5"
                 fontWeight="600"
-                fill={step.kind === "neg" ? "#BE123C" : step.kind === "pos" ? "#047857" : "#11161E"}
+                fill={textColor}
                 className="font-mono-tabular"
               >
                 {labelValue}
@@ -112,7 +130,7 @@ export function WaterfallBridge({ waterfall }: { waterfall: IncidentWaterfall })
                 y={height - 10}
                 textAnchor="middle"
                 fontSize="9.5"
-                fill="#525E70"
+                fill="var(--text-muted)"
               >
                 {step.label}
               </text>
@@ -121,12 +139,14 @@ export function WaterfallBridge({ waterfall }: { waterfall: IncidentWaterfall })
         })}
       </svg>
 
-      {/* Tabular Summary Strip */}
-      <div className="flex items-center justify-between border-t border-[#DDE2EA] pt-2 text-xs">
-        <span className="text-[#525E70]">Net conversion exposure</span>
+      {/* Accessible Running-Total Tabular Summary */}
+      <div className="flex items-center justify-between border-t border-[var(--border-rule)] pt-2.5 text-xs">
+        <span className="text-[var(--text-muted)]">Net conversion exposure</span>
         <span
           className={`font-mono-tabular font-semibold ${
-            waterfall.total_delta_usd < 0 ? "text-[#BE123C]" : "text-[#047857]"
+            waterfall.total_delta_usd < 0
+              ? "text-[var(--status-breach)]"
+              : "text-[var(--status-healthy)]"
           }`}
         >
           {waterfall.total_delta_usd > 0 ? "+" : ""}

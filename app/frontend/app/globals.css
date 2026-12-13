@@ -1,38 +1,63 @@
 @import "tailwindcss";
 
 :root {
-  --paper: #f5f6f8;
-  --panel: #ffffff;
-  --inset: #eef1f5;
-  --rule: #dde2ea;
-  --rule-strong: #c6cfdc;
-  --ink: #11161e;
-  --muted: #525e70;
-  --subtle: #788496;
-  --cobalt: #1e40af;
-  --cobalt-soft: rgba(30, 64, 175, 0.1);
-  --crimson: #be123c;
-  --crimson-soft: rgba(190, 18, 60, 0.08);
-  --amber: #b45309;
-  --amber-soft: rgba(180, 83, 9, 0.09);
-  --pine: #047857;
-  --pine-soft: rgba(4, 120, 87, 0.09);
+  /* Semantic Surface & Structural Tokens */
+  --bg-canvas: #f4f6f9;
+  --bg-surface: #ffffff;
+  --bg-inset: #eef2f7;
+  --bg-row-hover: #f7f9fc;
+  --border-rule: #dde3ec;
+  --border-strong: #c4cedb;
+
+  /* Ink Hierarchy (WCAG AA/AAA verified on light surfaces) */
+  --text-ink: #11161f;
+  --text-muted: #4b5668;
+  --text-subtle: #697486;
+
+  /* Typography Tokens */
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Domain Signal Roles (One hue per operational meaning) */
+  --accent-primary: #1e40af;
+  --accent-primary-hover: #1e3a8a;
+  --accent-soft: rgba(30, 64, 175, 0.09);
+  --status-breach: #be123c;
+  --status-breach-soft: rgba(190, 18, 60, 0.08);
+  --status-telemetry: #b45309;
+  --status-telemetry-soft: rgba(180, 83, 9, 0.09);
+  --status-healthy: #047857;
+  --status-healthy-soft: rgba(4, 120, 87, 0.08);
+
+  /* Layout & Radius System */
+  --radius-panel: 4px;
+  --radius-control: 3px;
+  --shadow-focus-card: 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 
 html {
-  background-color: var(--paper);
-  color: var(--ink);
-  font-family: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-ink);
+  font-family: var(--font-sans);
+  overflow-x: clip;
 }
 
 body {
-  background-color: var(--paper);
-  color: var(--ink);
+  background-color: var(--bg-canvas);
+  color: var(--text-ink);
+  overflow-x: clip;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
 }
 
 .font-mono-tabular {
-  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -40,12 +65,32 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.heading-balance {
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.scroll-contain {
+  overscroll-behavior: contain;
+}
+
 button:focus-visible,
 select:focus-visible,
 input:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--cobalt);
+  outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+@media (hover: hover) {
+  .hover-surface:hover {
+    background-color: var(--bg-row-hover);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
