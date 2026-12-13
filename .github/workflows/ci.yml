@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * *"
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Set up Python 3.12 and dependencies
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -e ".[dev]"
+
+      - name: Run ruff lint check
+        run: .venv/bin/ruff check spark_jobs modeling diagnostics app ingestion benchmarks tests
+
+      - name: Run pytest suite
+        run: .venv/bin/pytest
+
+      - name: Run fault-injection benchmark regression check
+        run: .venv/bin/python -m diagnostics.fault_injector --ci-check
+
+      - name: Run dbt 3NF and Star Schema validation on fixture DB
+        run: |
+          .venv/bin/python -c "
+          import duckdb, pandas as pd
+          from diagnostics.fault_injector import generate_clean_hourly_panel
+          from spark_jobs.data_generator import build_product_catalog
+          con = duckdb.connect('/tmp/ci_warehouse.duckdb')
+          con.register('kpi', generate_clean_hourly_panel(days=10, seed=1))
+          con.execute('CREATE TABLE kpi_hourly_slice AS SELECT * FROM kpi')
+          con.register('cat', build_product_catalog(seed=1, n_products=200))
+          con.execute('CREATE TABLE raw_product_catalog AS SELECT * FROM cat')
+          con.execute(\"\"\"CREATE TABLE raw_orders_curated AS SELECT 'ord-1' AS order_id, 500000001 AS user_id, 'sess-1' AS user_session, DATE '2026-11-05' AS dt, TIMESTAMP '2026-11-05 12:00:00' AS event_ts_parsed, '2.0' AS schema_version, 'electronics' AS category_l1, 'high' AS price_tier, 'stripe' AS payment_gateway, 'captured' AS payment_status, 250.0 AS amount_usd, 90 AS payment_latency_ms, 'ios' AS device_os, 'two_day' AS shipping_tier, 'us-east-1' AS fulfillment_warehouse, 'checkout_control' AS experiment_variant\"\"\")
+          con.execute('CREATE TABLE catalog_snapshot_feed AS SELECT * FROM raw_product_catalog')
+          con.close()
+          "
+          ESD_DB_PATH=/tmp/ci_warehouse.duckdb .venv/bin/dbt run --select nf_categories --project-dir dbt_warehouse --profiles-dir dbt_warehouse
+          ESD_DB_PATH=/tmp/ci_warehouse.duckdb .venv/bin/dbt snapshot --project-dir dbt_warehouse --profiles-dir dbt_warehouse
+          ESD_DB_PATH=/tmp/ci_warehouse.duckdb .venv/bin/dbt build --project-dir dbt_warehouse --profiles-dir dbt_warehouse
+
+  terraform-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: Terraform fmt & validate
+        working-directory: infra/terraform
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install and build Next.js workbench
+        working-directory: app/frontend
+        run: |
+          npm ci
+          npm run build

@@ -1,0 +1,10 @@
+.venv/
+data/
+artifacts/
+app/frontend/node_modules/
+app/frontend/.next/
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+.DS_Store

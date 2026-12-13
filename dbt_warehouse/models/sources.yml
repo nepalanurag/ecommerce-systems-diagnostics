@@ -1,0 +1,10 @@
+version: 2
+
+sources:
+  - name: lakehouse
+    schema: main
+    tables:
+      - name: raw_orders_curated
+      - name: raw_product_catalog
+      - name: catalog_snapshot_feed
+      - name: kpi_hourly_slice

@@ -1,0 +1,19 @@
+name: "esd_warehouse"
+version: "1.0.0"
+config-version: 2
+
+profile: "esd_duckdb"
+
+model-paths: ["models"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  esd_warehouse:
+    normalized_3nf:
+      +materialized: table
+      +schema: norm_3nf
+    star_schema:
+      +materialized: table
+      +schema: star

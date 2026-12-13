@@ -1,0 +1,13 @@
+# Security, Abuse-Protection & Zero-Spend Billing Architecture
+
+## 1. Zero-Spend Cloud & Hosting Controls
+- **Zero Always-On AWS Compute/DB:** All Terraform infrastructure ([infra/terraform/](file:///Users/anurag/.gemini/antigravity/scratch/ecommerce-systems-diagnostics/infra/terraform)) is verified in `us-east-2` and torn down when idle (`0` EC2/RDS/NAT/S3/DynamoDB charges).
+- **AWS Billing Guardrail (`esd-zero-spend-guardrail`):** Active **\$1.00 USD/month** AWS Budget alerting at 50% actual and 80% forecasted spend, codified in [billing_guardrails.tf](file:///Users/anurag/.gemini/antigravity/scratch/ecommerce-systems-diagnostics/infra/terraform/billing_guardrails.tf).
+- **Query & Storage Cost Caps:** Athena Workgroup enforces `bytes_scanned_cutoff_per_query = 1 GB`; S3 lifecycle automatically expires `quarantine/` (30d) and `athena-results/` (7d); DynamoDB uses `PAY_PER_REQUEST` + TTL (`expires_at`).
+- **\$0.00/mo Edge Frontend Hosting:** [export_static_snapshot.py](file:///Users/anurag/.gemini/antigravity/scratch/ecommerce-systems-diagnostics/app/export_static_snapshot.py) pre-renders read-only dashboard JSONs (`app/frontend/public/snapshot/`) so the public dashboard deploys statically on **Cloudflare Pages** (Free Plan, unlimited bandwidth, zero egress fees) or **Vercel Hobby** (`excessBillingEnabled = false`) with **zero backend compute/database exposed**.
+
+## 2. Frontend, Edge & API Defense-in-Depth
+- **Cloudflare Edge & Bot Protection:** Cloudflare Pages / Proxy provides automatic L3/L4/L7 DDoS mitigation, Bot Fight Mode, and Turnstile (`challenges.cloudflare.com`) on state-changing routes.
+- **API Rate Limiting:** [api.py](file:///Users/anurag/.gemini/antigravity/scratch/ecommerce-systems-diagnostics/app/api.py) enforces a thread-safe sliding-window per-IP rate limiter (`90 req/min` GET, `3 req/min` POST `/api/pipeline/trigger`, `CF-Connecting-IP` aware, returning `429` + `Retry-After`).
+- **Read-Only Default & Admin Auth:** `POST /api/pipeline/trigger` fails closed (`403`) when `ESD_DEMO_READONLY=true`, requires constant-time `hmac.compare_digest` Bearer auth (`ESD_ADMIN_TOKEN`), and verifies Cloudflare Turnstile `siteverify` (`TURNSTILE_SECRET` + `TURNSTILE_HOSTNAMES`).
+- **Strict Headers & Input Validation:** Both FastAPI and Next.js ([next.config.mjs](file:///Users/anurag/.gemini/antigravity/scratch/ecommerce-systems-diagnostics/app/frontend/next.config.mjs), [_headers](file:///Users/anurag/.gemini/antigravity/scratch/ecommerce-systems-diagnostics/app/frontend/public/_headers)) enforce `Content-Security-Policy` (`frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and strict regex validation on query parameters (`SLICE_ID_RE`).

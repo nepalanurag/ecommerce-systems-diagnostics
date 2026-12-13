@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: nf_categories
+    columns:
+      - name: category_id
+        tests: [unique, not_null]
+  - name: nf_products
+    columns:
+      - name: product_id
+        tests: [unique, not_null]
+      - name: category_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('nf_categories')
+                field: category_id
+  - name: nf_users
+    columns:
+      - name: user_id
+        tests: [unique, not_null]
+  - name: nf_orders
+    columns:
+      - name: order_id
+        tests: [unique, not_null]
+      - name: user_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('nf_users')
+                field: user_id

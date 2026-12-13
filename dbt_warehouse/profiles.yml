@@ -1,0 +1,7 @@
+esd_duckdb:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('ESD_DB_PATH', '../data/diagnostics.duckdb') }}"
+      threads: 4
