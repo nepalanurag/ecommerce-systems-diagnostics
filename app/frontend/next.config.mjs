@@ -35,11 +35,14 @@ const nextConfig = {
   },
   async rewrites() {
     if (isStaticExport) return [];
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+    const apiBase = process.env.NEXT_PUBLIC_API_URL;
+    if (!apiBase && process.env.NODE_ENV === "production") {
+      return [];
+    }
     return [
       {
         source: "/api/:path*",
-        destination: `${apiBase}/api/:path*`,
+        destination: `${apiBase || "http://127.0.0.1:8000"}/api/:path*`,
       },
     ];
   },

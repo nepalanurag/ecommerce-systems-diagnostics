@@ -393,7 +393,12 @@ export default function DiagnosticsWorkbenchPage() {
   const [error, setError] = useState<string | null>(null);
 
   async function loadAll() {
-    const forceStatic = process.env.NEXT_PUBLIC_STATIC_MODE === "true";
+    const isLocalHost =
+      typeof window !== "undefined" &&
+      (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+    const forceStatic =
+      process.env.NEXT_PUBLIC_STATIC_MODE === "true" ||
+      (!isLocalHost && !process.env.NEXT_PUBLIC_API_URL);
     try {
       setError(null);
       let ovRes = forceStatic ? null : await fetch("/api/overview").catch(() => null);
