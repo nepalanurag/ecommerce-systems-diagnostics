@@ -1,381 +1,23 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { ConformalChart } from "./components/ConformalChart";
+import { LakehouseView } from "./components/LakehouseView";
+import { ModelsView } from "./components/ModelsView";
+import { WaterfallBridge } from "./components/WaterfallBridge";
+import {
+  fmtUsd,
+  type BrandSliceRow,
+  type IncidentCard,
+  type LakehouseData,
+  type OverviewData,
+  type SliceRow,
+  type TelemetryHourRow,
+  type TimePoint,
+} from "./components/types";
 
-interface IncidentWaterfall {
-  expected_revenue_usd: number;
-  actual_revenue_usd: number;
-  total_delta_usd: number;
-  volume_shift_usd: number;
-  view_to_cart_shift_usd: number;
-  cart_to_purchase_shift_usd: number;
-  aov_shift_usd: number;
-}
-
-interface IncidentCard {
-  incident_id: string;
-  classification: string;
-  is_data_bug: boolean;
-  severity: string;
-  title: string;
-  affected_slices: string[];
-  onset_timestamp: string;
-  detected_timestamp: string;
-  min_fdr_q_value: number;
-  max_cusum_stat: number;
-  revenue_at_risk_usd: number;
-  waterfall: IncidentWaterfall;
-  telemetry_signals: Record<string, number>;
-  recommended_action: string;
-}
-
-interface SliceRow {
-  slice_id: string;
-  category_l1: string;
-  price_tier: string;
-  cusum_triggered: boolean;
-  cusum_direction: string;
-  cusum_onset_timestamp: string | null;
-  cusum_detect_timestamp: string | null;
-  cusum_max_stat: number;
-  pelt_changepoints: string[];
-  stouffer_z: number;
-  p_value: number;
-  fdr_q_value: number;
-  fdr_significant: boolean;
-}
-
-interface BrandSliceRow {
-  brand_slice_id: string;
-  category_l1: string;
-  brand_clean: string;
-  price_tier: string;
-  mean_daily_sessions: number;
-  baseline_conv_rate: number;
-  monitoring_conv_rate: number;
-  cusum_triggered: boolean;
-  cusum_max_stat: number;
-  onset_date: string | null;
-  stouffer_z: number;
-  fdr_q_value: number;
-  fdr_significant: boolean;
-}
-
-interface TelemetryHourRow {
-  event_date: string;
-  event_hour: number;
-  total_events: number;
-  duplicate_event_rate: number;
-  null_category_rate: number;
-  invalid_price_rate: number;
-  contract_passed: boolean;
-  flags: string[];
-}
-
-interface LakehouseData {
-  ingestion_dlq?: {
-    total_records?: number;
-    valid_records?: number;
-    dlq_records?: number;
-    dlq_rate?: number;
-    nosql_total_documents?: number;
-    error_breakdown?: Record<string, number>;
-  };
-  observability?: {
-    freshness_ok?: boolean;
-    total_partition_days?: number;
-    latest_partition_date?: string;
-    latest_order_fail_rate?: number;
-    latest_order_latency_ms?: number;
-  };
-  query_tuning?: {
-    queries?: Array<{
-      id: string;
-      title: string;
-      optimization: string;
-      before_ms: number;
-      after_ms: number;
-      speedup_pct: number;
-    }>;
-  };
-  postgres_tuning?: {
-    queries?: Array<{
-      id: string;
-      title: string;
-      before_ms: number;
-      after_ms: number;
-      before_buffers: number;
-      after_buffers: number;
-      speedup_pct: number;
-    }>;
-  };
-  gharchive_spark?: {
-    spark_master?: string;
-    total_valid_events?: number;
-    distinct_actors?: number;
-    distinct_repos?: number;
-    bot_traffic_share?: number;
-    benchmarks?: Array<{
-      name: string;
-      baseline_seconds: number;
-      optimized_seconds: number;
-      speedup_pct: number;
-    }>;
-  };
-}
-
-interface TimePoint {
-  timestamp: string;
-  window_role: string;
-  sessions: number;
-  conv_actual: number;
-  conv_pred: number;
-  conv_lower: number;
-  conv_upper: number;
-  conv_z: number;
-  cart_to_purchase_rate: number;
-  duplicate_event_rate: number;
-  missing_category_rate: number;
-  total_revenue: number;
-}
-
-interface OverviewData {
-  run_id: string | null;
-  config_hash: string | null;
-  spark_summary: {
-    ingest?: { total_rows_ingested?: number };
-    rollups?: { sessions?: number; hourly_slice_rows?: number; daily_brand_slice_rows?: number };
-  };
-  model_benchmarks: Array<{
-    target: string;
-    model_name: string;
-    rmse: number;
-    mae: number;
-    conformal_coverage_90: number;
-    mean_interval_width: number;
-  }>;
-  drift_summary: {
-    train_end_date?: string;
-    calibration_end_date?: string;
-    calibration_z_mean?: number;
-    monitoring_z_mean?: number;
-    monitoring_z_std?: number;
-  };
-  data_contracts: {
-    total_rows?: number;
-    passed?: boolean;
-    duplicate_event_rate?: number;
-    null_rate_category_code?: number;
-    violations?: string[];
-  };
-  spark_benchmarks: Array<{
-    name: string;
-    baseline_seconds: number;
-    optimized_seconds: number;
-    speedup_pct: number;
-    partition_filters_verified?: boolean;
-    broadcast_exchange_verified?: boolean;
-  }>;
-  fault_benchmark: {
-    precision?: number;
-    recall?: number;
-    f1_score?: number;
-    false_alarm_rate_per_slice_week?: number;
-    mean_time_to_detection_hours?: number;
-    root_cause_accuracy?: number;
-  };
-}
-
-function fmtUsd(val: number | undefined): string {
-  if (val === undefined || Number.isNaN(val)) return "$0";
-  const sign = val < 0 ? "-" : "";
-  return `${sign}$${Math.abs(val).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
-}
-
-function ConformalTimelineChart({
-  points,
-  onsetTimestamp,
-}: {
-  points: TimePoint[];
-  onsetTimestamp?: string;
-}) {
-  if (!points.length) {
-    return (
-      <div className="flex h-64 items-center justify-center rounded-lg border border-slate-800 bg-slate-950/50 text-sm text-slate-400">
-        No timeseries points loaded for this slice.
-      </div>
-    );
-  }
-
-  const width = 820;
-  const height = 270;
-  const padL = 52;
-  const padR = 16;
-  const padT = 18;
-  const padB = 34;
-  const innerW = width - padL - padR;
-  const innerH = height - padT - padB;
-
-  const vals = points.flatMap((p) => [p.conv_actual, p.conv_pred, p.conv_lower, p.conv_upper]);
-  const maxY = Math.max(0.05, ...vals) * 1.1;
-  const minY = 0;
-
-  const xOf = (i: number) => padL + (i / Math.max(points.length - 1, 1)) * innerW;
-  const yOf = (v: number) => padT + innerH - ((v - minY) / Math.max(maxY - minY, 1e-6)) * innerH;
-
-  const actualPath = points
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${xOf(i).toFixed(1)} ${yOf(p.conv_actual).toFixed(1)}`)
-    .join(" ");
-  const predPath = points
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${xOf(i).toFixed(1)} ${yOf(p.conv_pred).toFixed(1)}`)
-    .join(" ");
-
-  const upperPts = points.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.conv_upper).toFixed(1)}`);
-  const lowerPts = [...points]
-    .reverse()
-    .map((p, idx) => {
-      const origIdx = points.length - 1 - idx;
-      return `${xOf(origIdx).toFixed(1)},${yOf(p.conv_lower).toFixed(1)}`;
-    });
-  const bandPoly = [...upperPts, ...lowerPts].join(" ");
-
-  const monStartIdx = points.findIndex((p) => p.window_role === "monitoring");
-  const onsetIdx = onsetTimestamp ? points.findIndex((p) => p.timestamp >= onsetTimestamp) : -1;
-
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => minY + f * (maxY - minY));
-
-  return (
-    <div className="w-full overflow-x-auto">
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full min-w-[620px]">
-        {yTicks.map((tick, idx) => (
-          <g key={idx}>
-            <line
-              x1={padL}
-              y1={yOf(tick)}
-              x2={width - padR}
-              y2={yOf(tick)}
-              stroke="#1e293b"
-              strokeDasharray="3 3"
-            />
-            <text x={padL - 8} y={yOf(tick) + 4} textAnchor="end" fill="#94a3b8" fontSize="10">
-              {(tick * 100).toFixed(1)}%
-            </text>
-          </g>
-        ))}
-
-        <polygon points={bandPoly} fill="rgba(56, 189, 248, 0.14)" />
-
-        {monStartIdx > 0 && (
-          <g>
-            <line
-              x1={xOf(monStartIdx)}
-              y1={padT}
-              x2={xOf(monStartIdx)}
-              y2={height - padB}
-              stroke="#64748b"
-              strokeDasharray="4 4"
-            />
-            <text x={xOf(monStartIdx) + 4} y={padT + 10} fill="#94a3b8" fontSize="10">
-              Monitoring Start
-            </text>
-          </g>
-        )}
-
-        {onsetIdx >= 0 && (
-          <g>
-            <line
-              x1={xOf(onsetIdx)}
-              y1={padT}
-              x2={xOf(onsetIdx)}
-              y2={height - padB}
-              stroke="#f43f5e"
-              strokeWidth="1.5"
-              strokeDasharray="3 2"
-            />
-            <text x={xOf(onsetIdx) + 4} y={padT + 22} fill="#fb7185" fontSize="10">
-              CUSUM Onset
-            </text>
-          </g>
-        )}
-
-        <path d={predPath} fill="none" stroke="#38bdf8" strokeWidth="1.5" strokeDasharray="5 3" />
-        <path d={actualPath} fill="none" stroke="#e2e8f0" strokeWidth="1.7" />
-
-        {points.map((p, i) => {
-          const isAlert =
-            p.window_role === "monitoring" &&
-            (p.conv_actual < p.conv_lower || p.duplicate_event_rate > 0.03);
-          if (!isAlert) return null;
-          return (
-            <circle
-              key={i}
-              cx={xOf(i)}
-              cy={yOf(p.conv_actual)}
-              r={3}
-              fill={p.duplicate_event_rate > 0.03 ? "#f59e0b" : "#f43f5e"}
-            />
-          );
-        })}
-
-        {[0, Math.floor(points.length / 2), points.length - 1].map((idx) => (
-          <text
-            key={idx}
-            x={xOf(idx)}
-            y={height - 10}
-            textAnchor={idx === 0 ? "start" : idx === points.length - 1 ? "end" : "middle"}
-            fill="#94a3b8"
-            fontSize="10"
-          >
-            {points[idx]?.timestamp.slice(5, 16)}
-          </text>
-        ))}
-      </svg>
-    </div>
-  );
-}
-
-function WaterfallBars({ waterfall }: { waterfall: IncidentWaterfall }) {
-  const items = [
-    { label: "Volume Shift", value: waterfall.volume_shift_usd },
-    { label: "View -> Cart", value: waterfall.view_to_cart_shift_usd },
-    { label: "Cart -> Purchase", value: waterfall.cart_to_purchase_shift_usd },
-    { label: "AOV / Price", value: waterfall.aov_shift_usd },
-    { label: "Net Delta", value: waterfall.total_delta_usd },
-  ];
-  const maxAbs = Math.max(100, ...items.map((x) => Math.abs(x.value)));
-
-  return (
-    <div className="space-y-2">
-      {items.map((item) => {
-        const pct = Math.min(100, (Math.abs(item.value) / maxAbs) * 100);
-        const isNeg = item.value < 0;
-        const barColor =
-          item.label === "Net Delta"
-            ? isNeg
-              ? "bg-rose-500"
-              : "bg-emerald-500"
-            : isNeg
-              ? "bg-amber-500"
-              : "bg-sky-500";
-        return (
-          <div key={item.label} className="grid grid-cols-12 items-center gap-2 text-xs">
-            <span className="col-span-4 text-slate-300">{item.label}</span>
-            <div className="col-span-5 h-2.5 overflow-hidden rounded bg-slate-800">
-              <div className={`h-full ${barColor}`} style={{ width: `${pct}%` }} />
-            </div>
-            <span
-              className={`col-span-3 text-right font-mono ${
-                isNeg ? "text-rose-400" : "text-emerald-400"
-              }`}
-            >
-              {fmtUsd(item.value)}
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+type WorkspaceView = "triage" | "lakehouse" | "models";
+type ScreeningTab = "slices" | "brands" | "contracts";
 
 export default function DiagnosticsWorkbenchPage() {
   const [overview, setOverview] = useState<OverviewData | null>(null);
@@ -384,7 +26,12 @@ export default function DiagnosticsWorkbenchPage() {
   const [brandSlices, setBrandSlices] = useState<BrandSliceRow[]>([]);
   const [telemetryAlerts, setTelemetryAlerts] = useState<TelemetryHourRow[]>([]);
   const [lakehouse, setLakehouse] = useState<LakehouseData>({});
-  const [activeTab, setActiveTab] = useState<"slices" | "brands" | "contracts" | "lakehouse">("slices");
+
+  const [workspace, setWorkspace] = useState<WorkspaceView>("triage");
+  const [screeningTab, setScreeningTab] = useState<ScreeningTab>("slices");
+  const [flaggedOnly, setFlaggedOnly] = useState<boolean>(false);
+  const [sliceQuery, setSliceQuery] = useState<string>("");
+
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [selectedSlice, setSelectedSlice] = useState<string>("");
   const [points, setPoints] = useState<TimePoint[]>([]);
@@ -399,9 +46,10 @@ export default function DiagnosticsWorkbenchPage() {
     const forceStatic =
       process.env.NEXT_PUBLIC_STATIC_MODE === "true" ||
       (!isLocalHost && !process.env.NEXT_PUBLIC_API_URL);
+
     try {
       setError(null);
-      let ovRes = forceStatic ? null : await fetch("/api/overview").catch(() => null);
+      const ovRes = forceStatic ? null : await fetch("/api/overview").catch(() => null);
       const useStatic = forceStatic || !ovRes || !ovRes.ok;
       setStaticMode(useStatic);
 
@@ -423,7 +71,7 @@ export default function DiagnosticsWorkbenchPage() {
             fetch("/api/lakehouse"),
           ]);
 
-      if (!ovR.ok) throw new Error(`Dashboard snapshot failed (${ovR.status})`);
+      if (!ovR.ok) throw new Error(`Snapshot fetch failed with HTTP ${ovR.status}`);
       const ovJson: OverviewData = await ovR.json();
       const incJson = await incR.json();
       const slJson = await slR.json();
@@ -443,12 +91,16 @@ export default function DiagnosticsWorkbenchPage() {
 
       if (incList.length > 0 && !selectedIncidentId) {
         setSelectedIncidentId(incList[0].incident_id);
-        setSelectedSlice(incList[0].affected_slices[0] || "");
+        const firstValid =
+          incList[0].affected_slices.find((s) => slList.some((sl) => sl.slice_id === s)) ||
+          slList[0]?.slice_id ||
+          "";
+        setSelectedSlice(firstValid);
       } else if (!selectedSlice && slList.length > 0) {
         setSelectedSlice(slList[0].slice_id);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load diagnostics API");
+      setError(err instanceof Error ? err.message : "Unable to load diagnostics telemetry");
     }
   }
 
@@ -472,569 +124,616 @@ export default function DiagnosticsWorkbenchPage() {
     [incidents, selectedIncidentId]
   );
 
+  const filteredSlices = useMemo(() => {
+    const q = sliceQuery.trim().toLowerCase();
+    return slices.filter((s) => {
+      if (flaggedOnly && !s.fdr_significant) return false;
+      if (q && !s.slice_id.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [slices, flaggedOnly, sliceQuery]);
+
+  const filteredBrands = useMemo(() => {
+    const q = sliceQuery.trim().toLowerCase();
+    return brandSlices.filter((b) => {
+      if (flaggedOnly && !b.fdr_significant) return false;
+      if (q && !b.brand_slice_id.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [brandSlices, flaggedOnly, sliceQuery]);
+
   async function handleRerun() {
     setRunning(true);
     try {
-      await fetch("/api/pipeline/trigger", { method: "POST" });
+      const resp = await fetch("/api/pipeline/trigger", { method: "POST" });
+      if (!resp.ok) {
+        const msg = await resp.text();
+        throw new Error(msg || `Trigger rejected (${resp.status})`);
+      }
       await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Pipeline trigger failed");
     } finally {
       setRunning(false);
     }
   }
 
+  const totalEventsProcessed =
+    (overview?.data_contracts?.total_rows || 0) +
+    (lakehouse.gharchive_spark?.total_valid_events ||
+      overview?.gharchive_spark?.total_valid_events ||
+      0);
+
   const totalBusinessRisk = incidents
     .filter((i) => !i.is_data_bug)
     .reduce((acc, i) => acc + i.revenue_at_risk_usd, 0);
-  const sparkBestSpeedup = Math.max(
+
+  const bestSparkGain = Math.max(
     0,
-    ...(overview?.spark_benchmarks || []).map((b) => b.speedup_pct || 0)
+    ...(overview?.spark_benchmarks || []).map((b) => b.speedup_pct || 0),
+    ...(lakehouse.gharchive_spark?.benchmarks || []).map((b) => b.speedup_pct || 0)
   );
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
-      <header className="flex flex-col justify-between gap-4 rounded-xl border border-slate-800 bg-slate-900/80 p-5 sm:flex-row sm:items-center">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-400" />
-            <span className="text-xs font-semibold uppercase tracking-wider text-sky-400">
-              PySpark + Conformal Baseline + BH-FDR Diagnostics
-            </span>
-          </div>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-100">
-            Distributed Funnel &amp; Systems-Change Triage Workbench
-          </h1>
-          <p className="mt-1 text-xs text-slate-400">
-            Run: <span className="font-mono text-slate-200">{overview?.run_id || "loading..."}</span>{" "}
-            &bull; Config Hash:{" "}
-            <span className="font-mono text-slate-200">{overview?.config_hash || "--"}</span> &bull;
-            Contracts:{" "}
-            <span
-              className={
-                overview?.data_contracts?.passed ? "font-semibold text-emerald-400" : "text-amber-400"
-              }
-            >
-              {overview?.data_contracts?.passed ? "PASSED" : "CHECK"}
-            </span>
-          </p>
-        </div>
-        {staticMode ? (
-          <span className="rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-3.5 py-2 text-xs font-semibold text-emerald-300">
-            Zero-Cost Read-Only Edge Mode (Cloudflare Protected)
-          </span>
-        ) : (
-          <button
-            onClick={handleRerun}
-            disabled={running}
-            className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
-          >
-            {running ? "Running Diagnostics..." : "Re-run Pipeline Scoring"}
-          </button>
-        )}
-      </header>
-
-      {error && (
-        <div className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-sm text-rose-200">
-          {error} — Start the FastAPI server with <code className="font-mono">uvicorn app.api:app</code>.
-        </div>
-      )}
-
-      {/* KPI Strip */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="text-xs text-slate-400">Events Processed (Spark Cluster + Lake)</div>
-          <div className="mt-1 text-2xl font-bold text-slate-100">
-            {(
-              (overview?.spark_summary?.ingest?.total_rows_ingested || 0) +
-              (lakehouse.gharchive_spark?.total_valid_events || 0)
-            ).toLocaleString()}
-          </div>
-          <div className="mt-1 text-xs text-slate-400">
-            {(lakehouse.gharchive_spark?.total_valid_events || 0).toLocaleString()} GH Archive JSON +{" "}
-            {(overview?.spark_summary?.rollups?.sessions || 0).toLocaleString()} sessions
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="text-xs text-slate-400">Active Funnel Revenue at Risk</div>
-          <div className="mt-1 text-2xl font-bold text-rose-400">{fmtUsd(totalBusinessRisk)}</div>
-          <div className="mt-1 text-xs text-slate-400">
-            {incidents.filter((i) => !i.is_data_bug).length} checkout/mix incidents &bull;{" "}
-            {incidents.filter((i) => i.is_data_bug).length} telemetry bugs isolated
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="text-xs text-slate-400">Fault-Injection Benchmark (P / R / MTTD)</div>
-          <div className="mt-1 text-2xl font-bold text-emerald-400">
-            {((overview?.fault_benchmark?.precision || 0) * 100).toFixed(0)}% /{" "}
-            {((overview?.fault_benchmark?.recall || 0) * 100).toFixed(0)}%
-          </div>
-          <div className="mt-1 text-xs text-slate-400">
-            MTTD: {overview?.fault_benchmark?.mean_time_to_detection_hours ?? "--"}h &bull; FAR:{" "}
-            {((overview?.fault_benchmark?.false_alarm_rate_per_slice_week || 0) * 100).toFixed(1)}%/wk
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="text-xs text-slate-400">Peak Spark Optimization Speedup</div>
-          <div className="mt-1 text-2xl font-bold text-sky-400">
-            {sparkBestSpeedup.toFixed(1)}%
-          </div>
-          <div className="mt-1 text-xs text-slate-400">
-            Hive Partition Pruning &amp; Broadcast + Salting
-          </div>
-        </div>
-      </section>
-
-      {/* Main Triage Grid */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Ranked Incident Queue */}
-        <div className="space-y-3 lg:col-span-5">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
-            Ranked Incident Queue ({incidents.length})
-          </h2>
-          {incidents.length === 0 && (
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-sm text-slate-400">
-              No FDR-significant anomalies currently active.
-            </div>
-          )}
-          {incidents.map((inc) => {
-            const selected = activeIncident?.incident_id === inc.incident_id;
-            return (
-              <button
-                key={inc.incident_id}
-                onClick={() => {
-                  setSelectedIncidentId(inc.incident_id);
-                  if (inc.affected_slices[0]) setSelectedSlice(inc.affected_slices[0]);
-                }}
-                className={`w-full rounded-xl border p-4 text-left transition ${
-                  selected
-                    ? "border-sky-500 bg-slate-900 shadow-lg shadow-sky-950/30"
-                    : "border-slate-800 bg-slate-900/50 hover:border-slate-700"
+    <div className="min-h-screen bg-[#F5F6F8] text-[#11161E]">
+      {/* Top Diagnostic Rail */}
+      <header className="sticky top-0 z-20 border-b border-[#DDE2EA] bg-white/95 backdrop-blur-xs">
+        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center">
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-lg font-bold tracking-tight text-[#11161E]">
+                Funnel &amp; Systems-Change Diagnostics
+              </h1>
+              <span
+                className={`inline-flex items-center gap-1.5 border px-2 py-0.5 text-[11px] font-medium ${
+                  overview?.data_contracts?.passed
+                    ? "border-[#047857]/30 bg-[#047857]/[0.06] text-[#047857]"
+                    : "border-[#B45309]/30 bg-[#B45309]/[0.06] text-[#B45309]"
                 }`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-slate-400">{inc.incident_id}</span>
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                        inc.is_data_bug
-                          ? "bg-amber-500/20 text-amber-300"
-                          : "bg-rose-500/20 text-rose-300"
-                      }`}
-                    >
-                      {inc.is_data_bug ? "TELEMETRY BUG" : "BUSINESS DROP"}
-                    </span>
-                    <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] uppercase text-slate-300">
-                      {inc.severity}
-                    </span>
-                  </div>
-                </div>
-                <div className="mt-2 font-semibold text-slate-100">{inc.title}</div>
-                <div className="mt-1 text-xs text-slate-400">
-                  Slices: <span className="font-mono text-slate-300">{inc.affected_slices.join(", ")}</span>
-                </div>
-                <div className="mt-3 flex items-center justify-between text-xs">
-                  <span className="text-slate-400">
-                    Onset: <span className="font-mono text-slate-300">{inc.onset_timestamp}</span>
-                  </span>
-                  <span className="font-mono font-semibold text-rose-300">
-                    {inc.is_data_bug ? "Exposure " : "Risk "}
-                    {fmtUsd(inc.revenue_at_risk_usd)}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    overview?.data_contracts?.passed ? "bg-[#047857]" : "bg-[#B45309]"
+                  }`}
+                />
+                {overview?.data_contracts?.passed ? "Contracts healthy" : "Inspect contracts"}
+              </span>
+              {staticMode ? (
+                <span className="border border-[#DDE2EA] bg-[#EEF1F5] px-2 py-0.5 text-[11px] font-medium text-[#525E70]">
+                  Edge snapshot
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRerun}
+                  disabled={running}
+                  className="border border-[#1E40AF] bg-[#1E40AF] px-2.5 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-[#1E3A8A] disabled:opacity-50"
+                >
+                  {running ? "Scoring pipeline..." : "Re-run pipeline scoring"}
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#525E70]">
+              <span>
+                Run{" "}
+                <span className="font-mono-tabular text-[#11161E]">
+                  {overview?.run_id || "loading"}
+                </span>
+              </span>
+              <span>
+                Config{" "}
+                <span className="font-mono-tabular text-[#11161E]">
+                  {overview?.config_hash || "--"}
+                </span>
+              </span>
+            </div>
+          </div>
 
-        {/* Timeline + Waterfall Detail */}
-        <div className="space-y-5 lg:col-span-7">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-100">
-                  Hourly Session Conversion vs. 90% Conformal Baseline
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Shaded band = split-conformal 90% interval; red dots = conversion breach; amber =
-                  duplicate telemetry spike
-                </p>
-              </div>
-              <select
-                value={selectedSlice}
-                onChange={(e) => setSelectedSlice(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-200"
+          {/* Primary Workspace Navigation */}
+          <nav
+            aria-label="Diagnostic sections"
+            className="inline-flex self-start border border-[#DDE2EA] bg-[#EEF1F5] p-0.5 text-xs lg:self-auto"
+          >
+            {[
+              { id: "triage", label: "Triage & Anomalies" },
+              { id: "lakehouse", label: "Lakehouse & Query Tuning" },
+              { id: "models", label: "Models & Fault Benchmark" },
+            ].map((nav) => (
+              <button
+                key={nav.id}
+                type="button"
+                onClick={() => setWorkspace(nav.id as WorkspaceView)}
+                className={`px-3 py-1.5 font-medium transition-colors ${
+                  workspace === nav.id
+                    ? "bg-white text-[#11161E] shadow-xs"
+                    : "text-[#525E70] hover:text-[#11161E]"
+                }`}
               >
-                {slices.map((s) => (
-                  <option key={s.slice_id} value={s.slice_id}>
-                    {s.slice_id} {s.fdr_significant ? " [FLAGGED]" : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <ConformalTimelineChart
-              points={points}
-              onsetTimestamp={activeIncident?.onset_timestamp}
-            />
-          </div>
-
-          {activeIncident && (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                  Additive Revenue Waterfall ({activeIncident.incident_id})
-                </h3>
-                <div className="mt-3">
-                  <WaterfallBars waterfall={activeIncident.waterfall} />
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                  Triage Playbook &amp; Telemetry Signals
-                </h3>
-                <p className="mt-2 text-xs leading-relaxed text-slate-200">
-                  {activeIncident.recommended_action}
-                </p>
-                <div className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-800 pt-3 text-xs">
-                  <div>
-                    <div className="text-slate-400">Max Dup Rate</div>
-                    <div className="font-mono font-semibold text-slate-100">
-                      {((activeIncident.telemetry_signals.max_duplicate_event_rate || 0) * 100).toFixed(1)}%
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400">Missing Cat</div>
-                    <div className="font-mono font-semibold text-slate-100">
-                      {((activeIncident.telemetry_signals.max_missing_category_rate || 0) * 100).toFixed(1)}%
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400">CUSUM / q-val</div>
-                    <div className="font-mono font-semibold text-slate-100">
-                      {activeIncident.max_cusum_stat.toFixed(1)} / {activeIncident.min_fdr_q_value.toExponential(1)}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Bottom Benchmarks & FDR Screening Table */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <h2 className="mb-3 text-sm font-semibold text-slate-100">
-            PySpark Optimization Benchmarks (Measured)
-          </h2>
-          <div className="space-y-3">
-            {(overview?.spark_benchmarks || []).map((b, idx) => (
-              <div key={idx} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
-                <div className="font-semibold text-slate-200">{b.name}</div>
-                <div className="mt-2 flex items-center justify-between text-slate-400">
-                  <span>
-                    Baseline: <strong className="text-slate-200">{b.baseline_seconds}s</strong> &rarr;
-                    Optimized: <strong className="text-emerald-400">{b.optimized_seconds}s</strong>
-                  </span>
-                  <span className="rounded bg-emerald-500/20 px-2 py-0.5 font-mono font-semibold text-emerald-300">
-                    -{b.speedup_pct}% runtime
-                  </span>
-                </div>
-              </div>
+                {nav.label}
+              </button>
             ))}
-          </div>
+          </nav>
         </div>
+      </header>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <h2 className="mb-3 text-sm font-semibold text-slate-100">
-            Baseline Model Comparison (Walk-Forward + Split-Conformal)
-          </h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-800 text-slate-400">
-                  <th className="py-2 pr-2">Target</th>
-                  <th className="py-2 pr-2">Model</th>
-                  <th className="py-2 pr-2 text-right">RMSE</th>
-                  <th className="py-2 pr-2 text-right">90% Cov</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(overview?.model_benchmarks || []).map((m, idx) => (
-                  <tr key={idx} className="border-b border-slate-800/60 text-slate-200">
-                    <td className="py-2 pr-2 font-mono">{m.target}</td>
-                    <td className="py-2 pr-2">{m.model_name}</td>
-                    <td className="py-2 pr-2 text-right font-mono">{m.rmse.toFixed(4)}</td>
-                    <td className="py-2 pr-2 text-right font-mono text-emerald-400">
-                      {(m.conformal_coverage_90 * 100).toFixed(1)}%
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-slate-100">
-            Benjamini-Hochberg FDR Screening &amp; Telemetry Contract Gates
-          </h2>
-          <div className="flex gap-1.5 text-xs">
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+        {error && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border border-[#BE123C]/40 bg-[#BE123C]/[0.06] px-4 py-3 text-xs text-[#BE123C]">
+            <span>{error}</span>
             <button
-              onClick={() => setActiveTab("slices")}
-              className={`rounded-lg px-3 py-1.5 font-medium transition ${
-                activeTab === "slices"
-                  ? "bg-sky-500 text-slate-950"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
+              type="button"
+              onClick={loadAll}
+              className="border border-[#BE123C]/40 bg-white px-2.5 py-1 font-medium text-[#BE123C]"
             >
-              Category-Tier Slices ({slices.length})
-            </button>
-            <button
-              onClick={() => setActiveTab("brands")}
-              className={`rounded-lg px-3 py-1.5 font-medium transition ${
-                activeTab === "brands"
-                  ? "bg-sky-500 text-slate-950"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-            >
-              Category-Brand Slices ({brandSlices.length})
-            </button>
-            <button
-              onClick={() => setActiveTab("contracts")}
-              className={`rounded-lg px-3 py-1.5 font-medium transition ${
-                activeTab === "contracts"
-                  ? "bg-amber-500 text-slate-950"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-            >
-              Contract Breaches ({telemetryAlerts.length})
-            </button>
-            <button
-              onClick={() => setActiveTab("lakehouse")}
-              className={`rounded-lg px-3 py-1.5 font-medium transition ${
-                activeTab === "lakehouse"
-                  ? "bg-emerald-500 text-slate-950"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-            >
-              DLQ &amp; Query Tuning ({lakehouse.query_tuning?.queries?.length || 0})
+              Retry load
             </button>
           </div>
-        </div>
+        )}
 
-        <div className="overflow-x-auto">
-          {activeTab === "slices" && (
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-800 text-slate-400">
-                  <th className="py-2 pr-3">Slice</th>
-                  <th className="py-2 pr-3">Direction</th>
-                  <th className="py-2 pr-3 text-right">CUSUM Max</th>
-                  <th className="py-2 pr-3 text-right">Stouffer Z</th>
-                  <th className="py-2 pr-3 text-right">BH-FDR q</th>
-                  <th className="py-2 pr-3">Onset</th>
-                  <th className="py-2">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {slices.slice(0, 15).map((s) => (
-                  <tr
-                    key={s.slice_id}
-                    onClick={() => setSelectedSlice(s.slice_id)}
-                    className="cursor-pointer border-b border-slate-800/60 hover:bg-slate-800/40"
-                  >
-                    <td className="py-2 pr-3 font-mono text-slate-200">{s.slice_id}</td>
-                    <td className="py-2 pr-3 text-slate-300">{s.cusum_direction}</td>
-                    <td className="py-2 pr-3 text-right font-mono">{s.cusum_max_stat.toFixed(2)}</td>
-                    <td className="py-2 pr-3 text-right font-mono">{s.stouffer_z.toFixed(2)}</td>
-                    <td className="py-2 pr-3 text-right font-mono">{s.fdr_q_value.toExponential(2)}</td>
-                    <td className="py-2 pr-3 font-mono text-slate-400">
-                      {s.cusum_onset_timestamp || "--"}
-                    </td>
-                    <td className="py-2">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                          s.fdr_significant
-                            ? "bg-rose-500/20 text-rose-300"
-                            : "bg-slate-800 text-slate-400"
-                        }`}
-                      >
-                        {s.fdr_significant ? "FLAGGED" : "NOMINAL"}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+        {/* Architectural Executive Posture Grid */}
+        <section className="grid grid-cols-1 gap-px border border-[#DDE2EA] bg-[#DDE2EA] sm:grid-cols-2 lg:grid-cols-4">
+          <div className="bg-white p-4">
+            <div className="text-xs font-medium text-[#525E70]">Clustered Events Verified</div>
+            <div className="font-mono-tabular mt-1.5 text-2xl font-bold tracking-tight text-[#11161E]">
+              {totalEventsProcessed.toLocaleString()}
+            </div>
+            <div className="mt-1 text-xs text-[#525E70]">
+              {(overview?.data_contracts?.total_rows || 0).toLocaleString()} clickstream and{" "}
+              {(lakehouse.gharchive_spark?.total_valid_events || 0).toLocaleString()} GH Archive JSON
+            </div>
+          </div>
 
-          {activeTab === "brands" && (
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-800 text-slate-400">
-                  <th className="py-2 pr-3">Category | Brand | Tier</th>
-                  <th className="py-2 pr-3 text-right">Sessions/Day</th>
-                  <th className="py-2 pr-3 text-right">Base Conv</th>
-                  <th className="py-2 pr-3 text-right">Mon Conv</th>
-                  <th className="py-2 pr-3 text-right">CUSUM</th>
-                  <th className="py-2 pr-3 text-right">BH-FDR q</th>
-                  <th className="py-2">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {brandSlices.slice(0, 20).map((b) => (
-                  <tr
-                    key={b.brand_slice_id}
-                    onClick={() => setSelectedSlice(`${b.category_l1}|${b.price_tier}`)}
-                    className="cursor-pointer border-b border-slate-800/60 hover:bg-slate-800/40"
-                  >
-                    <td className="py-2 pr-3 font-mono text-slate-200">{b.brand_slice_id}</td>
-                    <td className="py-2 pr-3 text-right font-mono">{b.mean_daily_sessions}</td>
-                    <td className="py-2 pr-3 text-right font-mono">
-                      {(b.baseline_conv_rate * 100).toFixed(2)}%
-                    </td>
-                    <td className="py-2 pr-3 text-right font-mono">
-                      {(b.monitoring_conv_rate * 100).toFixed(2)}%
-                    </td>
-                    <td className="py-2 pr-3 text-right font-mono">{b.cusum_max_stat.toFixed(2)}</td>
-                    <td className="py-2 pr-3 text-right font-mono">{b.fdr_q_value.toExponential(2)}</td>
-                    <td className="py-2">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                          b.fdr_significant
-                            ? "bg-rose-500/20 text-rose-300"
-                            : "bg-slate-800 text-slate-400"
-                        }`}
-                      >
-                        {b.fdr_significant ? "FLAGGED" : "NOMINAL"}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <div className="bg-white p-4">
+            <div className="text-xs font-medium text-[#525E70]">Funnel Revenue Exposure</div>
+            <div className="font-mono-tabular mt-1.5 text-2xl font-bold tracking-tight text-[#BE123C]">
+              {fmtUsd(totalBusinessRisk)}
+            </div>
+            <div className="mt-1 text-xs text-[#525E70]">
+              {incidents.filter((i) => !i.is_data_bug).length} checkout drop isolated from{" "}
+              {incidents.filter((i) => i.is_data_bug).length} telemetry replay bug
+            </div>
+          </div>
 
-          {activeTab === "contracts" && (
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-800 text-slate-400">
-                  <th className="py-2 pr-3">Date</th>
-                  <th className="py-2 pr-3">Hour (UTC)</th>
-                  <th className="py-2 pr-3 text-right">Events</th>
-                  <th className="py-2 pr-3 text-right">Dup Rate</th>
-                  <th className="py-2 pr-3 text-right">Null Cat</th>
-                  <th className="py-2">Violations</th>
-                </tr>
-              </thead>
-              <tbody>
-                {telemetryAlerts.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-4 text-center text-slate-400">
-                      All hourly telemetry contract gates passed.
-                    </td>
-                  </tr>
+          <div className="bg-white p-4">
+            <div className="text-xs font-medium text-[#525E70]">Fault-Stress Benchmark (P / R)</div>
+            <div className="font-mono-tabular mt-1.5 text-2xl font-bold tracking-tight text-[#1E40AF]">
+              {((overview?.fault_benchmark?.precision || 0) * 100).toFixed(1)}% /{" "}
+              {((overview?.fault_benchmark?.recall || 0) * 100).toFixed(0)}%
+            </div>
+            <div className="mt-1 text-xs text-[#525E70]">
+              {overview?.fault_benchmark?.mean_time_to_detection_hours ?? "--"}h MTTD at{" "}
+              {overview?.fault_benchmark?.false_alarm_rate_per_slice_week?.toFixed(2) ?? "--"} false alarms per wk
+            </div>
+          </div>
+
+          <div className="bg-white p-4">
+            <div className="text-xs font-medium text-[#525E70]">Peak Spark Optimization</div>
+            <div className="font-mono-tabular mt-1.5 text-2xl font-bold tracking-tight text-[#047857]">
+              -{bestSparkGain.toFixed(1)}% runtime
+            </div>
+            <div className="mt-1 text-xs text-[#525E70]">
+              Hive Parquet pruning plus 8-way key salting
+            </div>
+          </div>
+        </section>
+
+        {workspace === "lakehouse" && (
+          <LakehouseView lakehouse={lakehouse} overview={overview} />
+        )}
+
+        {workspace === "models" && <ModelsView overview={overview} />}
+
+        {workspace === "triage" && (
+          <>
+            {/* Primary Incident Investigation Split */}
+            <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              {/* Ranked Incident Queue */}
+              <div className="space-y-3 lg:col-span-4">
+                <div className="flex items-baseline justify-between">
+                  <h2 className="text-base font-semibold text-[#11161E]">
+                    Ranked Incidents ({incidents.length})
+                  </h2>
+                  <span className="text-xs text-[#525E70]">Select to inspect</span>
+                </div>
+
+                {incidents.length === 0 ? (
+                  <div className="border border-[#DDE2EA] bg-white p-5 text-xs text-[#525E70]">
+                    No Benjamini-Hochberg FDR anomalies currently flagged across monitored slices.
+                  </div>
                 ) : (
-                  telemetryAlerts.slice(0, 20).map((h, idx) => (
-                    <tr key={idx} className="border-b border-slate-800/60 text-slate-200">
-                      <td className="py-2 pr-3 font-mono">{h.event_date}</td>
-                      <td className="py-2 pr-3 font-mono">{String(h.event_hour).padStart(2, "0")}:00</td>
-                      <td className="py-2 pr-3 text-right font-mono">{h.total_events}</td>
-                      <td className="py-2 pr-3 text-right font-mono text-amber-400">
-                        {(h.duplicate_event_rate * 100).toFixed(2)}%
-                      </td>
-                      <td className="py-2 pr-3 text-right font-mono">
-                        {(h.null_category_rate * 100).toFixed(2)}%
-                      </td>
-                      <td className="py-2 font-mono text-amber-300">{h.flags.join(", ")}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          )}
+                  <div className="space-y-3">
+                    {incidents.map((inc) => {
+                      const selected = activeIncident?.incident_id === inc.incident_id;
+                      const accentBar = inc.is_data_bug
+                        ? "border-l-[#B45309]"
+                        : "border-l-[#BE123C]";
+                      return (
+                        <button
+                          key={inc.incident_id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedIncidentId(inc.incident_id);
+                            const validSlice =
+                              inc.affected_slices.find((s) =>
+                                slices.some((sl) => sl.slice_id === s)
+                              ) ||
+                              slices.find((sl) => sl.category_l1 === inc.affected_slices[0]?.split("|")[0])
+                                ?.slice_id;
+                            if (validSlice) setSelectedSlice(validSlice);
+                          }}
+                          className={`w-full border border-l-4 p-4 text-left transition-colors ${accentBar} ${
+                            selected
+                              ? "border-[#1E40AF] bg-white shadow-xs"
+                              : "border-[#DDE2EA] bg-white/80 hover:bg-white"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-mono-tabular font-semibold text-[#525E70]">
+                              {inc.incident_id}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 text-[11px] font-semibold ${
+                                inc.is_data_bug
+                                  ? "bg-[#B45309]/10 text-[#B45309]"
+                                  : "bg-[#BE123C]/10 text-[#BE123C]"
+                              }`}
+                            >
+                              {inc.is_data_bug ? "Upstream telemetry bug" : "Checkout regression"}
+                            </span>
+                          </div>
 
-          {activeTab === "lakehouse" && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
-                  <div className="text-slate-400">JSON Logs Validated</div>
-                  <div className="mt-1 font-mono text-base font-semibold text-slate-100">
-                    {(lakehouse.ingestion_dlq?.valid_records || 0).toLocaleString()} /{" "}
-                    {(lakehouse.ingestion_dlq?.total_records || 0).toLocaleString()}
+                          <div className="mt-2 text-sm font-semibold leading-snug text-[#11161E]">
+                            {inc.title}
+                          </div>
+
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {inc.affected_slices.map((s) => (
+                              <span
+                                key={s}
+                                className="font-mono-tabular border border-[#DDE2EA] bg-[#F5F6F8] px-1.5 py-0.5 text-[11px] text-[#525E70]"
+                              >
+                                {s}
+                              </span>
+                            ))}
+                          </div>
+
+                          <div className="mt-3 flex items-center justify-between border-t border-[#EEF1F5] pt-2.5 text-xs">
+                            <span className="font-mono-tabular text-[#525E70]">
+                              Onset {inc.onset_timestamp.slice(5, 16)}
+                            </span>
+                            <span
+                              className={`font-mono-tabular font-semibold ${
+                                inc.is_data_bug ? "text-[#B45309]" : "text-[#BE123C]"
+                              }`}
+                            >
+                              {inc.is_data_bug ? "Distorted " : "At risk "}
+                              {fmtUsd(inc.revenue_at_risk_usd)}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
-                </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
-                  <div className="text-slate-400">Quarantined DLQ Rate</div>
-                  <div className="mt-1 font-mono text-base font-semibold text-amber-400">
-                    {lakehouse.ingestion_dlq?.dlq_records || 0} (
-                    {((lakehouse.ingestion_dlq?.dlq_rate || 0) * 100).toFixed(2)}%)
+                )}
+
+                {/* Active Playbook Box */}
+                {activeIncident && (
+                  <div className="border border-[#DDE2EA] bg-white p-4">
+                    <h3 className="text-sm font-semibold text-[#11161E]">
+                      Recommended Engineering Action
+                    </h3>
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#525E70]">
+                      {activeIncident.recommended_action}
+                    </p>
+                    <div className="mt-3 grid grid-cols-3 gap-2 border-t border-[#EEF1F5] pt-3 text-xs">
+                      <div>
+                        <div className="text-[11px] text-[#525E70]">Max dup rate</div>
+                        <div className="font-mono-tabular font-semibold text-[#11161E]">
+                          {((activeIncident.telemetry_signals.max_duplicate_event_rate || 0) * 100).toFixed(1)}%
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-[#525E70]">Null category</div>
+                        <div className="font-mono-tabular font-semibold text-[#11161E]">
+                          {((activeIncident.telemetry_signals.max_missing_category_rate || 0) * 100).toFixed(1)}%
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-[#525E70]">BH-FDR q</div>
+                        <div className="font-mono-tabular font-semibold text-[#11161E]">
+                          {activeIncident.min_fdr_q_value.toExponential(1)}
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
-                  <div className="text-slate-400">NoSQL Session Docs</div>
-                  <div className="mt-1 font-mono text-base font-semibold text-sky-400">
-                    {(lakehouse.ingestion_dlq?.nosql_total_documents || 0).toLocaleString()}
+                )}
+              </div>
+
+              {/* Right Column: Interactive Conformal Instrument + Revenue Bridge */}
+              <div className="space-y-6 lg:col-span-8">
+                <div className="border border-[#DDE2EA] bg-white p-5">
+                  <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-semibold text-[#11161E]">
+                        Hourly Funnel Conversion &amp; Conformal Bounds
+                      </h2>
+                      <p className="mt-0.5 text-xs text-[#525E70]">
+                        Move pointer across hours or use left/right arrow keys to inspect exact model residuals
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <label htmlFor="slice-select" className="text-xs text-[#525E70]">
+                        Slice
+                      </label>
+                      <select
+                        id="slice-select"
+                        value={selectedSlice}
+                        onChange={(e) => setSelectedSlice(e.target.value)}
+                        className="font-mono-tabular border border-[#C6CFDC] bg-white px-2.5 py-1.5 text-xs text-[#11161E]"
+                      >
+                        {slices.map((s) => (
+                          <option key={s.slice_id} value={s.slice_id}>
+                            {s.slice_id} {s.fdr_significant ? "(Flagged)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
+
+                  <ConformalChart
+                    points={points}
+                    onsetTimestamp={activeIncident?.onset_timestamp}
+                  />
                 </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
-                  <div className="text-slate-400">Freshness &amp; Order Latency</div>
-                  <div className="mt-1 font-mono text-base font-semibold text-emerald-400">
-                    {lakehouse.observability?.freshness_ok ? "SLA OK" : "CHECK"} &bull;{" "}
-                    {lakehouse.observability?.latest_order_latency_ms ?? "--"} ms
+
+                {activeIncident && (
+                  <div className="border border-[#DDE2EA] bg-white p-5">
+                    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                      <div>
+                        <h3 className="text-base font-semibold text-[#11161E]">
+                          Revenue Attribution Bridge ({activeIncident.incident_id})
+                        </h3>
+                        <p className="mt-0.5 text-xs text-[#525E70]">
+                          Shapley-ordered additive decomposition from expected baseline to observed revenue
+                        </p>
+                      </div>
+                      <span className="font-mono-tabular text-xs text-[#525E70]">
+                        Detected {activeIncident.detected_timestamp.slice(5, 16)}
+                      </span>
+                    </div>
+                    <WaterfallBridge waterfall={activeIncident.waterfall} />
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* Bottom BH-FDR Multiplicity Screening & Contract Gate Ledger */}
+            <section className="border border-[#DDE2EA] bg-white p-5">
+              <div className="mb-4 flex flex-col justify-between gap-3 border-b border-[#DDE2EA] pb-3 sm:flex-row sm:items-center">
+                <div>
+                  <h2 className="text-base font-semibold text-[#11161E]">
+                    Benjamini-Hochberg FDR Screening Matrix
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#525E70]">
+                    Click any slice row to load its hourly conformal timeline above
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="search"
+                    value={sliceQuery}
+                    onChange={(e) => setSliceQuery(e.target.value)}
+                    placeholder="Filter slice or brand..."
+                    aria-label="Filter slice or brand"
+                    className="border border-[#C6CFDC] bg-white px-2.5 py-1 text-xs text-[#11161E] placeholder:text-[#788496]"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => setFlaggedOnly((v) => !v)}
+                    className={`border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      flaggedOnly
+                        ? "border-[#BE123C] bg-[#BE123C] text-white"
+                        : "border-[#C6CFDC] bg-white text-[#525E70] hover:text-[#11161E]"
+                    }`}
+                  >
+                    Flagged only
+                  </button>
+
+                  <div className="inline-flex border border-[#DDE2EA] bg-[#EEF1F5] p-0.5 text-xs">
+                    {[
+                      { id: "slices", label: `Category-Tier (${slices.length})` },
+                      { id: "brands", label: `Brands (${brandSlices.length})` },
+                      { id: "contracts", label: `Contract Alerts (${telemetryAlerts.length})` },
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setScreeningTab(t.id as ScreeningTab)}
+                        className={`px-2.5 py-1 font-medium ${
+                          screeningTab === t.id
+                            ? "bg-white text-[#11161E] shadow-xs"
+                            : "text-[#525E70] hover:text-[#11161E]"
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-800 text-slate-400">
-                    <th className="py-2 pr-3">Engine / Query</th>
-                    <th className="py-2 pr-3">Optimization</th>
-                    <th className="py-2 pr-3 text-right">Before</th>
-                    <th className="py-2 pr-3 text-right">After</th>
-                    <th className="py-2 text-right">Speedup</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(lakehouse.postgres_tuning?.queries || []).map((q) => (
-                    <tr key={q.id} className="border-b border-slate-800/60 text-slate-200">
-                      <td className="py-2 pr-3 font-semibold text-sky-300">
-                        {q.id} (Postgres 16)
-                      </td>
-                      <td className="py-2 pr-3 text-slate-400">
-                        {q.title} ({q.before_buffers} &rarr; {q.after_buffers} buffers)
-                      </td>
-                      <td className="py-2 pr-3 text-right font-mono">{q.before_ms} ms</td>
-                      <td className="py-2 pr-3 text-right font-mono text-emerald-400">{q.after_ms} ms</td>
-                      <td className="py-2 text-right font-mono font-semibold text-emerald-300">
-                        -{q.speedup_pct}%
-                      </td>
-                    </tr>
-                  ))}
-                  {(lakehouse.query_tuning?.queries || []).map((q) => (
-                    <tr key={q.id} className="border-b border-slate-800/60 text-slate-200">
-                      <td className="py-2 pr-3 font-semibold">
-                        {q.id} (DuckDB): {q.title}
-                      </td>
-                      <td className="py-2 pr-3 text-slate-400">{q.optimization}</td>
-                      <td className="py-2 pr-3 text-right font-mono">{q.before_ms} ms</td>
-                      <td className="py-2 pr-3 text-right font-mono text-emerald-400">{q.after_ms} ms</td>
-                      <td className="py-2 text-right font-mono font-semibold text-emerald-300">
-                        -{q.speedup_pct}%
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </section>
-    </main>
+
+              <div className="overflow-x-auto">
+                {screeningTab === "slices" && (
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#DDE2EA] text-[#525E70]">
+                        <th className="py-2 pr-3 font-medium">Slice</th>
+                        <th className="py-2 pr-3 font-medium">Direction</th>
+                        <th className="py-2 pr-3 text-right font-medium">CUSUM Max</th>
+                        <th className="py-2 pr-3 text-right font-medium">Stouffer Z</th>
+                        <th className="py-2 pr-3 text-right font-medium">BH-FDR q</th>
+                        <th className="py-2 pr-3 font-medium">Onset UTC</th>
+                        <th className="py-2 font-medium">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredSlices.slice(0, 20).map((s) => (
+                        <tr
+                          key={s.slice_id}
+                          onClick={() => setSelectedSlice(s.slice_id)}
+                          className={`cursor-pointer border-b border-[#EEF1F5] transition-colors ${
+                            selectedSlice === s.slice_id
+                              ? "bg-[#1E40AF]/[0.06]"
+                              : "hover:bg-[#F5F6F8]"
+                          }`}
+                        >
+                          <td className="font-mono-tabular py-2.5 pr-3 font-medium text-[#11161E]">
+                            {s.slice_id}
+                          </td>
+                          <td className="py-2.5 pr-3 text-[#525E70]">{s.cusum_direction}</td>
+                          <td className="font-mono-tabular py-2.5 pr-3 text-right">
+                            {s.cusum_max_stat.toFixed(2)}
+                          </td>
+                          <td className="font-mono-tabular py-2.5 pr-3 text-right">
+                            {s.stouffer_z.toFixed(2)}
+                          </td>
+                          <td className="font-mono-tabular py-2.5 pr-3 text-right">
+                            {s.fdr_q_value.toExponential(2)}
+                          </td>
+                          <td className="font-mono-tabular py-2.5 pr-3 text-[#525E70]">
+                            {s.cusum_onset_timestamp || "--"}
+                          </td>
+                          <td className="py-2.5">
+                            <span
+                              className={`px-2 py-0.5 text-[11px] font-semibold ${
+                                s.fdr_significant
+                                  ? "bg-[#BE123C]/10 text-[#BE123C]"
+                                  : "bg-[#EEF1F5] text-[#525E70]"
+                              }`}
+                            >
+                              {s.fdr_significant ? "Flagged" : "Nominal"}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+
+                {screeningTab === "brands" && (
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#DDE2EA] text-[#525E70]">
+                        <th className="py-2 pr-3 font-medium">Category | Brand | Tier</th>
+                        <th className="py-2 pr-3 text-right font-medium">Sessions / Day</th>
+                        <th className="py-2 pr-3 text-right font-medium">Baseline Conv</th>
+                        <th className="py-2 pr-3 text-right font-medium">Monitor Conv</th>
+                        <th className="py-2 pr-3 text-right font-medium">CUSUM</th>
+                        <th className="py-2 pr-3 text-right font-medium">BH-FDR q</th>
+                        <th className="py-2 font-medium">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredBrands.slice(0, 20).map((b) => {
+                        const exactSlice = `${b.category_l1}|${b.price_tier}`;
+                        const targetSlice =
+                          slices.find((sl) => sl.slice_id === exactSlice)?.slice_id ||
+                          slices.find((sl) => sl.category_l1 === b.category_l1)?.slice_id ||
+                          exactSlice;
+                        return (
+                          <tr
+                            key={b.brand_slice_id}
+                            onClick={() => setSelectedSlice(targetSlice)}
+                            className="cursor-pointer border-b border-[#EEF1F5] hover:bg-[#F5F6F8]"
+                          >
+                          <td className="font-mono-tabular py-2.5 pr-3 font-medium text-[#11161E]">
+                            {b.brand_slice_id}
+                          </td>
+                          <td className="font-mono-tabular py-2.5 pr-3 text-right">
+                            {b.mean_daily_sessions}
+                          </td>
+                          <td className="font-mono-tabular py-2.5 pr-3 text-right">
+                            {(b.baseline_conv_rate * 100).toFixed(2)}%
+                          </td>
+                          <td className="font-mono-tabular py-2.5 pr-3 text-right">
+                            {(b.monitoring_conv_rate * 100).toFixed(2)}%
+                          </td>
+                          <td className="font-mono-tabular py-2.5 pr-3 text-right">
+                            {b.cusum_max_stat.toFixed(2)}
+                          </td>
+                          <td className="font-mono-tabular py-2.5 pr-3 text-right">
+                            {b.fdr_q_value.toExponential(2)}
+                          </td>
+                            <td className="py-2.5">
+                              <span
+                                className={`px-2 py-0.5 text-[11px] font-semibold ${
+                                  b.fdr_significant
+                                    ? "bg-[#BE123C]/10 text-[#BE123C]"
+                                    : "bg-[#EEF1F5] text-[#525E70]"
+                                }`}
+                              >
+                                {b.fdr_significant ? "Flagged" : "Nominal"}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+
+                {screeningTab === "contracts" && (
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#DDE2EA] text-[#525E70]">
+                        <th className="py-2 pr-3 font-medium">Date</th>
+                        <th className="py-2 pr-3 font-medium">Hour UTC</th>
+                        <th className="py-2 pr-3 text-right font-medium">Events</th>
+                        <th className="py-2 pr-3 text-right font-medium">Duplicate Rate</th>
+                        <th className="py-2 pr-3 text-right font-medium">Missing Category</th>
+                        <th className="py-2 font-medium">Contract Violations</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {telemetryAlerts.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-6 text-center text-[#525E70]">
+                            All hourly clickstream schema and duplicate-rate contracts passed.
+                          </td>
+                        </tr>
+                      ) : (
+                        telemetryAlerts.slice(0, 20).map((h, idx) => (
+                          <tr key={idx} className="border-b border-[#EEF1F5] text-[#11161E]">
+                            <td className="font-mono-tabular py-2.5 pr-3">{h.event_date}</td>
+                            <td className="font-mono-tabular py-2.5 pr-3">
+                              {String(h.event_hour).padStart(2, "0")}:00
+                            </td>
+                            <td className="font-mono-tabular py-2.5 pr-3 text-right">
+                              {h.total_events.toLocaleString()}
+                            </td>
+                            <td className="font-mono-tabular py-2.5 pr-3 text-right font-semibold text-[#B45309]">
+                              {(h.duplicate_event_rate * 100).toFixed(2)}%
+                            </td>
+                            <td className="font-mono-tabular py-2.5 pr-3 text-right">
+                              {(h.null_category_rate * 100).toFixed(2)}%
+                            </td>
+                            <td className="font-mono-tabular py-2.5 text-[#B45309]">
+                              {h.flags.join(", ")}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </section>
+          </>
+        )}
+      </main>
+    </div>
   );
 }
