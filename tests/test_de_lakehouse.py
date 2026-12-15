@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import duckdb
 import pytest
 
 from ingestion.json_ingestor import ingest_json_feeds
 from ingestion.lakehouse_storage import SessionStateNoSQLStore
+from ingestion.observability import evaluate_pipeline_observability, has_observability_alert
 from spark_jobs.flatten_lakehouse_etl import flatten_and_deduplicate_orders
 from spark_jobs.gharchive_etl import flatten_gharchive_events
 from spark_jobs.spark_session import get_spark_session
@@ -147,3 +149,56 @@ def test_gharchive_from_json_dlq_splitting(tmp_path: Path):
         assert c_rows[0]["error_code"] == "PYSPARK_JSON_PARSE_ERROR"
     finally:
         spark.stop()
+
+
+def test_observability_catches_partition_gap_and_volume_drop(tmp_path: Path):
+    db_path = tmp_path / "obs.duckdb"
+    artifacts_dir = tmp_path / "artifacts"
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    (artifacts_dir / "latest_ingestion_dlq.json").write_text(
+        json.dumps({"dlq_rate": 0.045, "dlq_spike_alert": True}),
+        encoding="utf-8",
+    )
+
+    con = duckdb.connect(str(db_path))
+    try:
+        con.execute("CREATE SCHEMA IF NOT EXISTS main_star")
+        con.execute(
+            """
+            CREATE TABLE main_star.fact_sessions (
+                event_date DATE,
+                sessions INTEGER,
+                purchase_sessions INTEGER,
+                total_revenue_usd DOUBLE
+            )
+            """
+        )
+        rows = [
+            ("2026-12-01", 1000, 40, 2400.0),
+            ("2026-12-02", 1020, 42, 2500.0),
+            # 2026-12-03 intentionally missing (partition gap)
+            ("2026-12-04", 990, 39, 2350.0),
+            ("2026-12-05", 1010, 41, 2450.0),
+            ("2026-12-06", 120, 4, 240.0),
+        ]
+        con.executemany("INSERT INTO main_star.fact_sessions VALUES (?, ?, ?, ?)", rows)
+
+        con.execute(
+            """
+            CREATE TABLE main_star.fact_orders (
+                order_dt DATE,
+                payment_status VARCHAR,
+                payment_latency_ms INTEGER
+            )
+            """
+        )
+        con.execute("INSERT INTO main_star.fact_orders VALUES ('2026-12-06', 'captured', 85)")
+    finally:
+        con.close()
+
+    report = evaluate_pipeline_observability(db_path=db_path, artifacts_dir=artifacts_dir)
+    assert report["freshness_ok"] is False
+    assert report["missing_dates"] == ["2026-12-03"]
+    assert any(a["date"] == "2026-12-06" for a in report["row_count_anomalies"])
+    assert report["dlq_spike_alert"] is True
+    assert has_observability_alert(report) is True

@@ -24,7 +24,7 @@
    ```
 
 ### Scenario B: Missing or Partial Daily Partition (Row-Count / Freshness Alert)
-1. Check `artifacts/latest_observability.json` for `missing_dates` or `row_count_anomalies`.
+1. Check `artifacts/latest_observability.json` (or run strict gate checks directly via `.venv/bin/python -m ingestion.observability --strict`, which exits non-zero on partition gaps, MAD volume anomalies, or DLQ spikes) for `missing_dates` or `row_count_anomalies`.
 2. Re-run PySpark ingestion for the missing partition (`spark.sql.sources.partitionOverwriteMode=dynamic` ensures idempotent partition replacement without duplicating other dates):
    ```bash
    .venv/bin/python -m spark_jobs.ingest_partition

@@ -70,13 +70,26 @@ class _SlidingWindowRateLimiter:
 _rate_limiter = _SlidingWindowRateLimiter()
 
 
+def _positive_int_env(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        parsed = int(raw)
+        return parsed if parsed > 0 else default
+    except ValueError:
+        return default
+
+
 def _client_ip(request: Request) -> str:
-    cf_ip = request.headers.get("CF-Connecting-IP")
-    if cf_ip:
-        return cf_ip.strip()
-    xff = request.headers.get("X-Forwarded-For")
-    if xff:
-        return xff.split(",")[0].strip()
+    # Only honor proxy-forwarded headers when running behind an explicitly trusted edge proxy.
+    if os.environ.get("ESD_TRUST_PROXY_HEADERS", "0") == "1":
+        cf_ip = request.headers.get("CF-Connecting-IP")
+        if cf_ip:
+            return cf_ip.strip()
+        xff = request.headers.get("X-Forwarded-For")
+        if xff:
+            return xff.split(",")[0].strip()
     return request.client.host if request.client else "unknown"
 
 
@@ -86,7 +99,7 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
     if os.environ.get("ESD_DISABLE_RATELIMIT", "0") != "1":
         ip = _client_ip(request)
         is_trigger = request.url.path == "/api/pipeline/trigger" and request.method == "POST"
-        limit = int(os.environ.get("ESD_TRIGGER_RPM" if is_trigger else "ESD_READ_RPM", "3" if is_trigger else "90"))
+        limit = _positive_int_env("ESD_TRIGGER_RPM" if is_trigger else "ESD_READ_RPM", 3 if is_trigger else 90)
         bucket = f"{ip}:{'trigger' if is_trigger else 'read'}"
         allowed, retry_after = _rate_limiter.allow(bucket, max_requests=limit, window_sec=60.0)
         if not allowed:

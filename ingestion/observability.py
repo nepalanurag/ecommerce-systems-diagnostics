@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -88,8 +90,27 @@ def evaluate_pipeline_observability(
     return report
 
 
+def has_observability_alert(report: dict[str, Any]) -> bool:
+    """Return True if freshness SLA, row-count anomaly, or DLQ spike gate triggered."""
+    return bool(
+        (not report.get("freshness_ok", True))
+        or report.get("row_count_anomalies")
+        or report.get("dlq_spike_alert")
+    )
+
+
 def main() -> None:
-    print(json.dumps(evaluate_pipeline_observability(), indent=2))
+    parser = argparse.ArgumentParser(description="Evaluate pipeline freshness, volume MAD, and DLQ gates.")
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Exit non-zero if missing partitions, row-count anomalies, or DLQ spikes are detected.",
+    )
+    args = parser.parse_args()
+    report = evaluate_pipeline_observability()
+    print(json.dumps(report, indent=2))
+    if args.strict and has_observability_alert(report):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

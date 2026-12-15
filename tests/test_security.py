@@ -54,3 +54,27 @@ def test_rate_limiter_enforces_429(monkeypatch: pytest.MonkeyPatch):
     blocked = client.get("/api/health")
     assert blocked.status_code == 429
     assert "Retry-After" in blocked.headers
+
+
+def test_spoofed_proxy_headers_do_not_bypass_rate_limit_by_default(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("ESD_DISABLE_RATELIMIT", "0")
+    monkeypatch.setenv("ESD_READ_RPM", "2")
+    monkeypatch.delenv("ESD_TRUST_PROXY_HEADERS", raising=False)
+    client = TestClient(app)
+
+    assert client.get("/api/health", headers={"CF-Connecting-IP": "198.51.100.10"}).status_code == 200
+    assert client.get("/api/health", headers={"CF-Connecting-IP": "198.51.100.11"}).status_code == 200
+    blocked = client.get("/api/health", headers={"CF-Connecting-IP": "198.51.100.12"})
+    assert blocked.status_code == 429
+
+
+def test_trusted_proxy_headers_isolate_rate_limits_when_enabled(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("ESD_DISABLE_RATELIMIT", "0")
+    monkeypatch.setenv("ESD_READ_RPM", "1")
+    monkeypatch.setenv("ESD_TRUST_PROXY_HEADERS", "1")
+    client = TestClient(app)
+
+    assert client.get("/api/health", headers={"CF-Connecting-IP": "198.51.100.10"}).status_code == 200
+    assert client.get("/api/health", headers={"CF-Connecting-IP": "198.51.100.10"}).status_code == 429
+    # Different verified client behind trusted Cloudflare proxy gets its own bucket
+    assert client.get("/api/health", headers={"CF-Connecting-IP": "198.51.100.11"}).status_code == 200
